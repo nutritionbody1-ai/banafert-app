@@ -1,0 +1,78 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users
+    // Fields: userId, email, name, phone, language, preferences, createdAt, subscription
+    //
+    // Collection: soil_analyses
+    // Fields: analysisId, userId, imageUrl, date, location, results, recommendations
+    //
+    // Collection: orders
+    // Fields: orderId, userId, date, products, deliveryAddress, status, totalAmount, paymentStatus
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && request.auth.uid == resource.data.userId;
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['userId', 'email', 'name']) &&
+             data.userId is string &&
+             data.email is string &&
+             data.name is string &&
+             data.name.size() > 0 && data.name.size() < 100;
+    }
+
+    function isValidAnalysis(data) {
+      return data.keys().hasAll(['analysisId', 'userId', 'imageUrl', 'date']) &&
+             data.userId == request.auth.uid &&
+             data.imageUrl is string &&
+             data.imageUrl.size() < 2000;
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll(['orderId', 'userId', 'date', 'products', 'totalAmount']) &&
+             data.userId == request.auth.uid &&
+             data.totalAmount is number && data.totalAmount >= 0;
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidUser(request.resource.data);
+      allow update: if isOwner(userId) && isValidUser(request.resource.data);
+    }
+
+    match /soil_analyses/{analysisId} {
+      allow read: if isDocOwner();
+      allow create: if isAuthenticated() && isValidAnalysis(request.resource.data);
+      allow update: if isDocOwner() && isValidAnalysis(request.resource.data);
+      allow delete: if isDocOwner();
+    }
+
+    match /orders/{orderId} {
+      allow read: if isDocOwner();
+      allow create: if isAuthenticated() && isValidOrder(request.resource.data);
+      allow update: if isDocOwner() && isValidOrder(request.resource.data);
+    }
+  }
+}
